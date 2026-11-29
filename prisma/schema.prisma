@@ -1,0 +1,221 @@
+// xbtbed database design.
+// Phase 1 covers people, sign-in, listings, photos and calendar blocks.
+// Bookings, payments, messages and reviews are added in later phases.
+//
+// Money is stored as whole numbers in the smallest unit of each currency:
+//   USD -> cents      (1 USD = 100)
+//   BTC -> satoshis   (1 BTC = 100,000,000)
+//   XBT -> satoshis   (1 XBT = 100,000,000)
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Currency {
+  USD
+  BTC
+  XBT
+}
+
+enum PropertyType {
+  HOUSE
+  APARTMENT
+  CONDO
+  TOWNHOUSE
+  CABIN
+  COTTAGE
+  GUESTHOUSE
+  LOFT
+  TINY_HOME
+  OTHER
+}
+
+enum RoomType {
+  ENTIRE_PLACE
+  PRIVATE_ROOM
+  SHARED_ROOM
+}
+
+enum CancellationPolicy {
+  FLEXIBLE
+  MODERATE
+  LIMITED
+  FIRM
+}
+
+enum ListingStatus {
+  DRAFT
+  PUBLISHED
+  UNLISTED
+  SUSPENDED
+}
+
+enum CalendarBlockReason {
+  HOST_BLOCKED
+  BOOKING
+  ICAL_IMPORT
+}
+
+// ---------- People and sign-in (Auth.js) ----------
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  bio           String?
+  phone         String?
+  isAdmin       Boolean   @default(false)
+  suspendedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts Account[]
+  sessions Session[]
+  listings Listing[]
+}
+
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+}
+
+// ---------- Listings ----------
+
+model Listing {
+  id     String        @id @default(cuid())
+  hostId String
+  status ListingStatus @default(DRAFT)
+
+  title        String
+  description  String
+  propertyType PropertyType
+  roomType     RoomType     @default(ENTIRE_PLACE)
+  maxGuests    Int
+  bedrooms     Int
+  beds         Int
+  bathrooms    Float
+  amenities    String[]
+  houseRules   String       @default("")
+  checkInTime  String       @default("15:00")
+  checkOutTime String       @default("11:00")
+
+  // Exact address: shown only to guests with a confirmed booking.
+  street     String
+  unit       String?
+  city       String
+  state      String
+  postalCode String
+  country    String @default("US")
+  latitude   Float
+  longitude  Float
+
+  // Approximate point (within roughly 500 m) used on public maps.
+  approxLatitude  Float
+  approxLongitude Float
+
+  // Filled in by the database from approxLatitude/approxLongitude (PostGIS).
+  location Unsupported("geography(Point, 4326)")?
+
+  // Pricing, in the smallest unit of priceCurrency.
+  priceCurrency      Currency
+  basePrice          Int
+  weekendPrice       Int?
+  cleaningFee        Int      @default(0)
+  extraGuestFee      Int      @default(0)
+  extraGuestsAfter   Int?
+  minNights          Int      @default(1)
+  maxNights          Int      @default(365)
+  weeklyDiscountPct  Int      @default(0)
+  monthlyDiscountPct Int      @default(0)
+  // Lodging tax entered by the host, in basis points (12.5% = 1250).
+  taxRateBps         Int      @default(0)
+
+  acceptsUSD Boolean @default(true)
+  acceptsBTC Boolean @default(false)
+  acceptsXBT Boolean @default(false)
+
+  cancellationPolicy CancellationPolicy @default(MODERATE)
+
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  host   User            @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  photos ListingPhoto[]
+  blocks CalendarBlock[]
+
+  @@index([hostId])
+  @@index([status])
+  @@index([city, state])
+}
+
+model ListingPhoto {
+  id        String   @id @default(cuid())
+  listingId String
+  url       String
+  publicId  String?
+  width     Int?
+  height    Int?
+  position  Int      @default(0)
+  caption   String?
+  createdAt DateTime @default(now())
+
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@index([listingId, position])
+}
+
+// Dates a listing is NOT available. endDate is the checkout day (not blocked).
+model CalendarBlock {
+  id        String              @id @default(cuid())
+  listingId String
+  startDate DateTime            @db.Date
+  endDate   DateTime            @db.Date
+  reason    CalendarBlockReason @default(HOST_BLOCKED)
+  note      String?
+  createdAt DateTime            @default(now())
+
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@index([listingId, startDate, endDate])
+}

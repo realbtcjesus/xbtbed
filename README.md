@@ -1,36 +1,50 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# xbtbed
 
-## Getting Started
+A US marketplace where hosts list stays and guests book them, paying in USD, BTC or XBT.
 
-First, run the development server:
+## Where the build stands
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+**Phase 1 (Foundation): done.** Sign-in, listing creation with photos, search with map and filters,
+listing pages, and the first version of the host dashboard.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| Part | Where it lives |
+| --- | --- |
+| Pages | `src/app/` (home, `search`, `rooms/[id]`, `host`, `signin`, `account`) |
+| Database design | `prisma/schema.prisma`, changes in `prisma/migrations/` |
+| Sign-in | `src/auth.ts` (email link through Resend, plus Google) |
+| Price calculation | `src/lib/pricing.ts` (tested in `src/lib/pricing.test.ts`) |
+| Search | `src/lib/search.ts` (PostGIS map-area search) |
+| Settings list | `.env.example` |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Money is stored as whole numbers: US cents for USD, satoshis for BTC and XBT.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Settings needed on Vercel
 
-## Learn More
+See `.env.example`. Phase 1 needs: the Neon database addresses, `AUTH_SECRET`, `AUTH_RESEND_KEY`,
+the three Cloudinary keys and `NEXT_PUBLIC_MAPBOX_TOKEN`. Google sign-in is optional.
 
-To learn more about Next.js, take a look at the following resources:
+Vercel runs `npm run vercel-build`, which applies database changes (`prisma migrate deploy`) before building.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Checks
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `npm test`: price and money calculations
+- `npm run typecheck` and `npm run lint`
+- `python3 tests/e2e_phase1.py`: browser test of the whole Phase 1 flow (needs a running dev server
+  and the test listings from `npm run db:seed`)
 
-## Deploy on Vercel
+## Test data
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+`npm run db:seed` adds 14 test listings with drawn placeholder photos (`public/seed/`) to a preview
+database. It refuses to run on the live site. Remove `public/seed/` before public launch.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Notes for future changes
+
+- The first migration was written by hand (the build computer couldn't download Prisma's migration
+  tool). It includes a PostGIS `location` column that the database fills in from `approxLatitude` and
+  `approxLongitude`. If `prisma migrate dev` later proposes changing that column, keep it.
+- Listings show an approximate point (150 to 500 m from the real address) on public maps. The street
+  address is never sent to the public listing page.
+- Without Mapbox keys, hosts type coordinates by hand and the map shows a placeholder.
+- Without Cloudinary keys, photo uploads go to `public/uploads/` on a developer computer only.
+- Without Resend keys, a developer computer prints sign-in links to the terminal and to
+  `.dev-sign-in-links.log` instead of emailing them. On Vercel, Resend is required.
